@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- The README leads with the console screenshot and links the app documentation, changelog, contributing commands and license.
+
 ## 0.5.0
 
 - The app installs on aarch64 (Raspberry Pi 4 and 5, Home Assistant Green and Yellow) as well as amd64.
