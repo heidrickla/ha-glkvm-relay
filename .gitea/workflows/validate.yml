@@ -32,6 +32,11 @@ jobs:
         run: |
           "$RUNNER_TEMP/venv/bin/python" tests/check_version.py
 
+      - name: Relay test fixtures
+        timeout-minutes: 15
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m unittest discover -s tests
+
       - name: ruff
         timeout-minutes: 15
         run: |

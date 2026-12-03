@@ -55,6 +55,7 @@ The version in `glkvm_relay/config.yaml` is the app version. Keep it in sync wit
 ```bash
 python -m pip install ruff yamllint shellcheck-py PyYAML
 python tests/check_version.py
+python -m unittest discover -s tests
 ruff check . && ruff format --check .
 shellcheck glkvm_relay/run.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh
 bash tests/turn_rotation_test.sh
@@ -64,7 +65,7 @@ bash tests/run_image.sh glkvm-relay:dev
 python tests/relay_probe.py <relay host>
 ```
 
-`tests/turn_rotation_test.sh` needs bash, jq and openssl. `tests/run_image.sh` starts the image with only the two credentials set, probes it, runs `tests/turn_peers_test.sh` inside it, and checks that TURN relays to a private peer only once a KVM has registered from it. `tests/relay_probe.py` checks a running relay from the network: the web console, the device and proxy ports, and a STUN answer.
+`tests/turn_rotation_test.sh` needs bash, jq and openssl. `tests/run_image.sh` starts the image with only the two credentials set, probes it, runs `tests/turn_peers_test.sh` inside it, and checks that TURN relays to a private peer only once a KVM has registered from it. `tests/relay_probe.py` checks the web console, device and proxy listeners, and a successful IPv4 STUN Binding response. It accepts the fresh-install self-signed certificate. Use `--web-port`, `--device-port`, `--proxy-port` or `--turn-port` to match custom app settings.
 
 ## Licence
 

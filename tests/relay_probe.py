@@ -1,5 +1,6 @@
-"""Probe the GLKVM relay add-on from the LAN: HTTPS console, device port, and a STUN binding request."""
+"""Check the relay's HTTPS console, TCP listeners and IPv4 STUN binding."""
 
+import argparse
 import os
 import socket
 import ssl
@@ -7,44 +8,104 @@ import struct
 import sys
 import urllib.request
 
-if len(sys.argv) != 2:
-    sys.exit("usage: relay_probe.py <relay host>")
-host = sys.argv[1]
+STUN_HEADER = struct.Struct("!HHI12s")
+STUN_ATTRIBUTE_HEADER = struct.Struct("!HH")
+STUN_IPV4_ADDRESS = struct.Struct("!xBHI")
+STUN_COOKIE = 0x2112A442
+BINDING_REQUEST = 0x0001
+BINDING_SUCCESS = 0x0101
+XOR_MAPPED_ADDRESS = 0x0020
 
-ctx = ssl.create_default_context()
-ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-ctx.check_hostname = False
-ctx.verify_mode = ssl.CERT_NONE
-with urllib.request.urlopen(f"https://{host}/", context=ctx, timeout=10) as r:
-    body = r.read(4096).decode("utf-8", "replace")
-    title = body.split("<title>")[1].split("</title>")[0] if "<title>" in body else "(no title)"
-    print(f"https 443: {r.status}, title {title!r}")
-with socket.create_connection((host, 443), timeout=5) as s, ctx.wrap_socket(s, server_hostname=host) as t:
-    cert = t.getpeercert(binary_form=True)
-    print(f"tls 443: {t.version()}, peer certificate {len(cert)} bytes")
 
-for port in (5912, 10443):
-    with socket.create_connection((host, port), timeout=5):
-        print(f"tcp {port}: open")
+def parse_binding_response(packet: bytes, transaction_id: bytes) -> tuple[str, int]:
+    """Read the IPv4 XOR-MAPPED-ADDRESS in an RFC 8489 Binding success response."""
+    if len(packet) < STUN_HEADER.size:
+        raise ValueError("truncated STUN header")
+    message_type, length, cookie, reply_id = STUN_HEADER.unpack_from(packet)
+    if message_type != BINDING_SUCCESS:
+        raise ValueError("expected a STUN Binding success response")
+    if cookie != STUN_COOKIE:
+        raise ValueError("invalid STUN cookie")
+    if reply_id != transaction_id:
+        raise ValueError("STUN transaction ID mismatch")
+    if length % 4 or STUN_HEADER.size + length != len(packet):
+        raise ValueError("invalid STUN message length")
 
-# RFC 5389 Binding Request; a success response (0x0101) carries XOR-MAPPED-ADDRESS (0x0020).
-tid = os.urandom(12)
-req = struct.pack("!HHI12s", 0x0001, 0, 0x2112A442, tid)
-u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-u.settimeout(5)
-u.sendto(req, (host, 3478))
-data, _ = u.recvfrom(2048)
-mtype, mlen, cookie = struct.unpack("!HHI", data[:8])
-ok = mtype == 0x0101 and data[8:20] == tid
-attrs, i = {}, 20
-while i + 4 <= 20 + mlen:
-    t, n = struct.unpack("!HH", data[i : i + 4])
-    attrs[t] = data[i + 4 : i + 4 + n]
-    i += 4 + n + (-n % 4)
-xma = attrs.get(0x0020)
-if xma:
-    port = struct.unpack("!H", xma[2:4])[0] ^ 0x2112
-    ip = socket.inet_ntoa(bytes(a ^ b for a, b in zip(xma[4:8], struct.pack("!I", 0x2112A442), strict=True)))
-    print(f"stun udp 3478: binding success={ok}, mapped {ip}:{port}")
-else:
-    print(f"stun udp 3478: type 0x{mtype:04x}, success={ok}, no mapped address")
+    mapped_address = None
+    offset = STUN_HEADER.size
+    while offset < len(packet):
+        attribute, size = STUN_ATTRIBUTE_HEADER.unpack_from(packet, offset)
+        start = offset + STUN_ATTRIBUTE_HEADER.size
+        offset = start + size + (-size % 4)
+        if offset > len(packet):
+            raise ValueError("truncated STUN attribute")
+        if attribute == XOR_MAPPED_ADDRESS and mapped_address is None:
+            mapped_address = packet[start : start + size]
+
+    if mapped_address is None:
+        raise ValueError("missing STUN XOR-MAPPED-ADDRESS")
+    if len(mapped_address) != STUN_IPV4_ADDRESS.size or mapped_address[1] != 1:
+        raise ValueError("expected an IPv4 STUN XOR-MAPPED-ADDRESS")
+    _, masked_port, masked_ip = STUN_IPV4_ADDRESS.unpack(mapped_address)
+    ip = socket.inet_ntoa(struct.pack("!I", masked_ip ^ STUN_COOKIE))
+    return ip, masked_port ^ (STUN_COOKIE >> 16)
+
+
+def probe_https(host: str, port: int) -> None:
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    # The smoke test supports the self-signed certificate of a fresh install.
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    with urllib.request.urlopen(f"https://{host}:{port}/", context=ctx, timeout=10) as response:
+        body = response.read(4096).decode("utf-8", "replace")
+        title = body.split("<title>")[1].split("</title>")[0] if "<title>" in body else "(no title)"
+        print(f"https {port}: {response.status}, title {title!r}")
+    with (
+        socket.create_connection((host, port), timeout=5) as connection,
+        ctx.wrap_socket(connection, server_hostname=host) as tls,
+    ):
+        cert = tls.getpeercert(binary_form=True)
+        print(f"tls {port}: {tls.version()}, peer certificate {len(cert)} bytes")
+
+
+def probe_stun(host: str, port: int) -> tuple[str, int]:
+    transaction_id = os.urandom(12)
+    request = STUN_HEADER.pack(BINDING_REQUEST, 0, STUN_COOKIE, transaction_id)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as connection:
+        connection.settimeout(5)
+        connection.connect((host, port))
+        connection.send(request)
+        return parse_binding_response(connection.recv(65535), transaction_id)
+
+
+def port_number(value: str) -> int:
+    port = int(value)
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("port must be from 1 to 65535")
+    return port
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host")
+    parser.add_argument("--web-port", type=port_number, default=443)
+    parser.add_argument("--device-port", type=port_number, default=5912)
+    parser.add_argument("--proxy-port", type=port_number, default=10443)
+    parser.add_argument("--turn-port", type=port_number, default=3478)
+    args = parser.parse_args(argv)
+    try:
+        probe_https(args.host, args.web_port)
+        for port in (args.device_port, args.proxy_port):
+            with socket.create_connection((args.host, port), timeout=5):
+                print(f"tcp {port}: open")
+        ip, port = probe_stun(args.host, args.turn_port)
+    except (OSError, ValueError) as exc:
+        print(f"relay probe failed: {exc}", file=sys.stderr)
+        return 1
+    print(f"stun udp {args.turn_port}: binding success=True, mapped {ip}:{port}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

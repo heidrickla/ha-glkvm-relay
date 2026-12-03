@@ -8,7 +8,10 @@ set -euo pipefail
 image="$1"
 name="glkvm-relay-test-$$-${RANDOM}"
 work="$(mktemp -d)"
-trap 'docker logs "$name" 2>&1 | tail -n 40 || true; docker rm -f "$name" "$name-peer" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
+trap 'docker rm -f "$name" "$name-peer" > /dev/null 2>&1 || true; rm -rf "$work"' EXIT
+
+# Read the complete log before matching so grep cannot close Docker's pipe early.
+capture_relay_log() { docker logs "$name" > "$work/relay.log" 2>&1; }
 
 echo "== learned TURN peer block, in the image"
 docker run -i --rm --entrypoint bash -e RUN=/run.sh "$image" -s < tests/turn_peers_test.sh
@@ -32,9 +35,19 @@ for _ in $(seq 1 30); do
 done
 [ "$ok" = 1 ] || { echo "FAIL: the relay did not answer the probe"; exit 1; }
 
-secret="$(docker exec "$name" cat /data/turn.secret)"
-if docker logs "$name" 2>&1 | grep -q -F -e test-password-1 -e test-token-1 -e "$secret"; then
+if ! docker exec "$name" cat /data/turn.secret > "$work/turn-secret" 2>/dev/null || [ ! -s "$work/turn-secret" ]; then
+  echo "FAIL: the relay did not supply a TURN credential for the log check"
+  exit 1
+fi
+if ! capture_relay_log; then
+  echo "FAIL: could not read the relay log"
+  exit 1
+fi
+if grep -a -q -F -e test-password-1 -e test-token-1 -f "$work/turn-secret" "$work/relay.log"; then
   echo "FAIL: a credential reached the log"
+  exit 1
+elif [ "$?" -ne 1 ]; then
+  echo "FAIL: could not check the relay log for credentials"
   exit 1
 fi
 echo "ok   the relay answers with no option but the two credentials, and its log holds no credential"
@@ -64,7 +77,7 @@ docker exec "$name" sqlite3 /data/database/glkvm-cloud.db \
   "INSERT INTO devices (ddns, mac, ip, status) VALUES ('testkvm', '000000000001', '${peer}', 'online');"
 learned=0
 for _ in $(seq 1 15); do
-  if docker logs "$name" 2>&1 | grep -q -F "TURN peers learned from registered KVMs: ${peer}"; then
+  if capture_relay_log && grep -a -q -F "TURN peers learned from registered KVMs: ${peer}" "$work/relay.log"; then
     learned=1
     break
   fi
