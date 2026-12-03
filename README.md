@@ -6,11 +6,16 @@ A Home Assistant app that runs GL.iNet's self-hosted GLKVM Cloud relay (`rttys`)
 |---|---|
 | [GLKVM Relay](glkvm_relay/) | GLKVM Cloud relay and its TURN server on the host network, with generated credentials, TURN peers learned from the KVMs, and a TURN credential you replace by raising one option. |
 
-## Screenshots
-
 ![The GLKVM web console's device list with one registered KVM](docs/images/devices.png)
 
 The web console the app serves, listing a registered KVM.
+
+| Read | For |
+|---|---|
+| [glkvm_relay/DOCS.md](glkvm_relay/DOCS.md) | Setup, options, ports, TURN peers and the TURN credential. |
+| [glkvm_relay/CHANGELOG.md](glkvm_relay/CHANGELOG.md) | What each release changed. |
+| [Developing](#developing) | Contributing: lint, test and build commands. |
+| [LICENSE](LICENSE) | MIT for this repository's files. |
 
 ## Installing
 
@@ -25,7 +30,7 @@ The first button adds this repository to the App Store; the second opens the app
 1. Install GLKVM Relay and start it. No option needs to be typed.
 2. Open the app's Configuration tab and note the admin password generated on the first start.
 3. Select Open Web UI and sign in as `admin` with that password.
-4. For each KVM: in the web console, add a device, copy the script it shows, and run it in the KVM's terminal. The KVM appears in the device list, and TURN may relay to it from then on.
+4. For each KVM: in the web console, add a device, copy the script it shows, and run it in the KVM's terminal. The KVM appears in the device list with status Online, and TURN may relay to it from then on.
 
 ## Options
 
