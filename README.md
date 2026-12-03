@@ -50,8 +50,11 @@ Only the two credentials are shown by default; the rest have working defaults an
 
 ## Developing
 
+The version in `glkvm_relay/config.yaml` is the app version. Keep it in sync with the project metadata and newest heading in the app changelog. The version check also compares the tag when CI checks out a tag.
+
 ```bash
-python -m pip install ruff yamllint shellcheck-py
+python -m pip install ruff yamllint shellcheck-py PyYAML
+python tests/check_version.py
 ruff check . && ruff format --check .
 shellcheck glkvm_relay/run.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh
 bash tests/turn_rotation_test.sh
