@@ -2,10 +2,11 @@
 
 import io
 import socket
+import ssl
 import struct
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 import relay_probe
 
@@ -66,6 +67,40 @@ class BindingResponseTests(unittest.TestCase):
 
 
 class SmokeProbeTests(unittest.TestCase):
+    def test_https_checks_one_origin_and_rejects_redirects(self) -> None:
+        for status in (200, 302):
+            output = io.StringIO()
+            with (
+                self.subTest(status=status),
+                patch("http.client.HTTPSConnection") as https,
+                patch("urllib.request.urlopen", side_effect=AssertionError("expected direct HTTPS")),
+                redirect_stdout(output),
+            ):
+                connection = https.return_value
+                connection.sock = Mock(spec=ssl.SSLSocket)
+                connection.sock.version.return_value = "TLSv1.3"
+                connection.sock.getpeercert.return_value = b"test certificate"
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = status
+                response.read.return_value = b"<title>GLKVM</title>"
+                if status == 200:
+                    relay_probe.probe_https("relay.example", 8443)
+                    response.read.assert_called_once_with(4096)
+                    self.assertIn("https 8443: 200, title 'GLKVM'", output.getvalue())
+                else:
+                    with self.assertRaisesRegex(ValueError, "expected HTTP 200, got 302"):
+                        relay_probe.probe_https("relay.example", 8443)
+                    response.read.assert_not_called()
+
+                context = https.call_args.kwargs["context"]
+                https.assert_called_once_with("relay.example", 8443, context=context, timeout=10)
+                self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                self.assertFalse(context.check_hostname)
+                self.assertEqual(context.verify_mode, ssl.CERT_NONE)
+                connection.request.assert_called_once_with("GET", "/")
+                connection.close.assert_called_once_with()
+                response.getheader.assert_not_called()
+
     def test_stun_probe_uses_the_expected_udp_peer_and_transaction(self) -> None:
         with (
             patch.object(relay_probe.os, "urandom", return_value=TRANSACTION),

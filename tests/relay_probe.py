@@ -1,12 +1,14 @@
 """Check the relay's HTTPS console, TCP listeners and IPv4 STUN binding."""
 
 import argparse
+import http.client
 import os
 import socket
 import ssl
 import struct
 import sys
-import urllib.request
+from contextlib import closing
+from http import HTTPStatus
 
 STUN_HEADER = struct.Struct("!HHI12s")
 STUN_ATTRIBUTE_HEADER = struct.Struct("!HH")
@@ -57,16 +59,20 @@ def probe_https(host: str, port: int) -> None:
     # The smoke test supports the self-signed certificate of a fresh install.
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    with urllib.request.urlopen(f"https://{host}:{port}/", context=ctx, timeout=10) as response:
-        body = response.read(4096).decode("utf-8", "replace")
-        title = body.split("<title>")[1].split("</title>")[0] if "<title>" in body else "(no title)"
-        print(f"https {port}: {response.status}, title {title!r}")
-    with (
-        socket.create_connection((host, port), timeout=5) as connection,
-        ctx.wrap_socket(connection, server_hostname=host) as tls,
-    ):
+    with closing(http.client.HTTPSConnection(host, port, context=ctx, timeout=10)) as connection:
+        connection.connect()
+        tls = connection.sock
+        assert isinstance(tls, ssl.SSLSocket)
+        tls_version = tls.version()
         cert = tls.getpeercert(binary_form=True)
-        print(f"tls {port}: {tls.version()}, peer certificate {len(cert)} bytes")
+        connection.request("GET", "/")
+        with connection.getresponse() as response:
+            if response.status != HTTPStatus.OK:
+                raise ValueError(f"HTTPS {port}: expected HTTP 200, got {response.status}")
+            body = response.read(4096).decode("utf-8", "replace")
+            title = body.split("<title>")[1].split("</title>")[0] if "<title>" in body else "(no title)"
+            print(f"https {port}: {response.status}, title {title!r}")
+        print(f"tls {port}: {tls_version}, peer certificate {len(cert)} bytes")
 
 
 def probe_stun(host: str, port: int) -> tuple[str, int]:
@@ -100,6 +106,9 @@ def main(argv: list[str] | None = None) -> int:
             with socket.create_connection((args.host, port), timeout=5):
                 print(f"tcp {port}: open")
         ip, port = probe_stun(args.host, args.turn_port)
+    except http.client.HTTPException:
+        print("relay probe failed: invalid HTTPS response", file=sys.stderr)
+        return 1
     except (OSError, ValueError) as exc:
         print(f"relay probe failed: {exc}", file=sys.stderr)
         return 1
