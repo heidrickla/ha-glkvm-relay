@@ -5,12 +5,14 @@ ARG GLKVM_COMMIT=be821d46f674bbba20267d2fe8160fcbe4ad97a6
 
 FROM --platform=$BUILDPLATFORM golang:1.24.13-alpine3.23@sha256:8bee1901f1e530bfb4a7850aa7a479d17ae3a18beb6e09064ed54cfd245b7191 AS source
 ARG GLKVM_COMMIT
+COPY patches/console-aead.patch /tmp/console-aead.patch
 # hadolint ignore=DL3018
 RUN apk add --no-cache git \
  && git init -q /src \
  && git -C /src fetch -q --depth 1 https://github.com/gl-inet/glkvm-cloud.git "${GLKVM_COMMIT}" \
  && git -C /src checkout -q FETCH_HEAD \
  && test "$(git -C /src rev-parse HEAD)" = "${GLKVM_COMMIT}" \
+ && git -C /src apply --unidiff-zero /tmp/console-aead.patch \
  && rm -rf /src/.git
 
 # The web console, embedded into rttys. Every package in yarn.lock carries its sha512, which yarn

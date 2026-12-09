@@ -14,7 +14,10 @@ def main() -> int:
     version = yaml.safe_load((app / "config.yaml").read_text(encoding="utf-8"))["version"]
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     headings = (app / "CHANGELOG.md").read_text(encoding="utf-8").splitlines()
-    latest = next((line.removeprefix("## ").strip() for line in headings if line.startswith("## ")), None)
+    latest = next(
+        (line.removeprefix("## ").strip() for line in headings if line.startswith("## ") and line != "## Unreleased"),
+        None,
+    )
     versions = {
         "pyproject.toml project.version": project["project"]["version"],
         "glkvm_relay/CHANGELOG.md latest heading": latest,

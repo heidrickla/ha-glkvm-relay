@@ -35,6 +35,35 @@ for _ in $(seq 1 30); do
 done
 [ "$ok" = 1 ] || { echo "FAIL: the relay did not answer the probe"; exit 1; }
 
+# The fresh-install certificate is ECDSA. Test the console's real TLS 1.2 listener.
+docker run -i --rm --network "container:$name" python:3.14-alpine python - <<'PY'
+import socket
+import ssl
+
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+context.minimum_version = ssl.TLSVersion.TLSv1_2
+context.maximum_version = ssl.TLSVersion.TLSv1_2
+
+def handshake(cipher):
+    context.set_ciphers(cipher)
+    with socket.create_connection(("127.0.0.1", 443), timeout=5) as conn:
+        with context.wrap_socket(conn, server_hostname="glkvm-relay") as tls:
+            assert tls.cipher()[0] == cipher
+
+handshake("ECDHE-ECDSA-AES128-GCM-SHA256")
+for cipher in ("ECDHE-ECDSA-AES128-SHA", "ECDHE-ECDSA-AES256-SHA"):
+    try:
+        handshake(cipher)
+    except ssl.SSLError as exc:
+        if exc.reason != "SSLV3_ALERT_HANDSHAKE_FAILURE":
+            raise
+    else:
+        raise SystemExit(f"The console accepted {cipher}")
+print("ok   HTTPS console accepts TLS 1.2 AES-GCM and rejects both CBC suites")
+PY
+
 if ! docker exec "$name" cat /data/turn.secret > "$work/turn-secret" 2>/dev/null || [ ! -s "$work/turn-secret" ]; then
   echo "FAIL: the relay did not supply a TURN credential for the log check"
   exit 1

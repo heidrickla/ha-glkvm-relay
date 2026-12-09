@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.5.1
+## Unreleased
+
+- The HTTPS console requires TLS 1.2 or later and uses only authenticated-encryption cipher suites.
 
 - The README leads with the console screenshot and links the app documentation, changelog, contributing commands and license.
 
