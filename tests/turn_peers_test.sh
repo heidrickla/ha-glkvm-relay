@@ -1,11 +1,11 @@
 #!/bin/bash
-# Runs the learned TURN peer block of run.sh against a scratch relay database and checks which
+# Runs the learned TURN peer block of serve.sh against a scratch relay database and checks which
 # addresses reach coturn's peer table.
 # Usage: tests/turn_peers_test.sh   (needs bash and sqlite3; run from the repository root, or with
-# RUN=/run.sh inside the image: docker run -i --rm --entrypoint bash -e RUN=/run.sh <image> -s < this)
+# RUN=/serve.sh inside the image: docker run -i --rm --entrypoint bash -e RUN=/serve.sh <image> -s < this)
 set -euo pipefail
 
-RUN="${RUN:-glkvm_relay/run.sh}"
+RUN="${RUN:-glkvm_relay/serve.sh}"
 DATA="$(mktemp -d)"
 trap 'rm -rf "$DATA"' EXIT
 

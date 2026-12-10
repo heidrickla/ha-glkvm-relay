@@ -37,7 +37,7 @@ jobs:
           repository.yaml glkvm_relay/config.yaml glkvm_relay/translations/en.yaml
           .github/workflows/ci.yml .gitea/workflows/validate.yml
       - name: shellcheck
-        run: shellcheck glkvm_relay/run.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh
+        run: shellcheck glkvm_relay/run.sh glkvm_relay/serve.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh
       - name: hadolint
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:

@@ -92,13 +92,15 @@ else
   fi
   log "certificate: self-signed for ${access_ip} (no ${certfile} and ${keyfile})"
 fi
-mkdir -p /home/certificate
-ln -sf "$cert" /home/certificate/glkvm_cer
-ln -sf "$key" /home/certificate/glkvm_key
+# The relay can read its own pair even when /ssl is root-only; keep /ssl permissions intact.
+install -d -m 0750 -o root -g glkvm /home/certificate
+install -m 0440 -o root -g glkvm "$cert" /home/certificate/glkvm_cer
+install -m 0440 -o root -g glkvm "$key" /home/certificate/glkvm_key
 
 # rttys keeps its SQLite database and reads its schema in /home/database; the data lives in /data.
-mkdir -p "$DATA/database"
-cp /usr/share/glkvm/schema.sql "$DATA/database/schema.sql"
+# Existing database files may belong to root from before the privilege drop.
+install -d -m 0700 -o glkvm -g glkvm "$DATA/database"
+find "$DATA/database" -maxdepth 1 -type f -exec chown -h glkvm:glkvm {} +
 rm -rf /home/database
 ln -s "$DATA/database" /home/database
 
@@ -119,67 +121,12 @@ while IFS= read -r peer; do
   peer_lines+="allowed-peer-ip=${peer}"$'\n'
 done < <(jq -r '(.turn_allowed_peers // [])[]' "$OPTS")
 
-# TURN peers learned from the KVMs. rttys stores a KVM's source address in devices.ip only after it
-# has accepted the device token. Those addresses go into coturn's allowed_peer_ip table, which coturn
-# rereads every five seconds, so a KVM added later is reachable without a restart.
-RTTYS_DB="$DATA/database/glkvm-cloud.db"
-TURN_DB=/tmp/turndb
-# This host's own addresses are never learned: TURN must not relay to the host.
-host_addrs=" $(ip -o addr show 2> /dev/null | awk '{split($4, a, "/"); printf "%s ", a[1]}')${access_ip} "
-peers_last="-"
-
-is_ipv4() {
-  local o='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
-  [[ $1 =~ ^$o\.$o\.$o\.$o$ ]]
-}
-
-# Addresses of the registered KVMs that are not disabled, sorted, one per line.
-learned_peers() {
-  local ip
-  [ -s "$RTTYS_DB" ] || return 0
-  { sqlite3 -readonly -batch -noheader -cmd '.timeout 3000' "$RTTYS_DB" \
-    "SELECT DISTINCT ip FROM devices WHERE status <> 'disabled';" 2> /dev/null || true; } |
-    while IFS= read -r ip; do
-      is_ipv4 "$ip" || continue
-      [[ $host_addrs == *" $ip "* ]] && continue
-      echo "$ip"
-    done | sort -u
-}
-
-# Replaces coturn's learned peers with the space-separated addresses given, in one transaction.
-write_peers() {
-  local ip sql="BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS allowed_peer_ip (realm varchar(127) default '',"
-  sql+=" ip_range varchar(256), primary key (realm,ip_range)); DELETE FROM allowed_peer_ip;"
-  for ip in $1; do
-    is_ipv4 "$ip" && sql+=" INSERT INTO allowed_peer_ip (realm, ip_range) VALUES ('', '${ip}');"
-  done
-  sqlite3 -batch -cmd '.timeout 3000' "$TURN_DB" "${sql} COMMIT;" > /dev/null
-}
-
-# Copies the learned peers to coturn when they have changed since the last copy, and logs the change.
-sync_peers_once() {
-  local peers
-  peers="$(learned_peers | tr '\n' ' ')"
-  peers="${peers% }"
-  [ "$peers" != "$peers_last" ] || return 0
-  if write_peers "$peers"; then
-    log "TURN peers learned from registered KVMs: ${peers:-none yet}"
-    peers_last=$peers
-  else
-    log "could not write the learned TURN peers to ${TURN_DB}; trying again"
-  fi
-}
-# End of the learned TURN peers.
-
-rm -f "$TURN_DB" "${TURN_DB}-journal"
-write_peers ""
-
 # rttys v2.8.0 takes its config file from RTTYS_CONF (or ./rttys.conf); it has no -c option. At its
 # default info level it logs its parsed config, passwords and token included; log-level warn keeps
 # that and every other info line out of the log.
-export RTTYS_CONF="$DATA/rttys.conf"
-cat > "$RTTYS_CONF" << EOF
+cat > "$DATA/rttys.conf" << EOF
 log-level: warn
+log: /tmp/rttys.log
 token: ${token}
 password: ${password}
 admin-name: ${admin_name}
@@ -213,7 +160,7 @@ denied-peer-ip=198.18.0.0-198.19.255.255
 denied-peer-ip=::1
 denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
 denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
-${peer_lines}userdb=${TURN_DB}
+${peer_lines}userdb=/tmp/turndb
 external-ip=${access_ip}
 min-port=49160
 max-port=49260
@@ -222,31 +169,13 @@ log-file=stdout
 EOF
 
 log "relay for ${access_ip}: web ${web_port}, http proxy ${proxy_port}, devices ${device_port}, TURN ${turn_port}"
-turnserver -c "$DATA/turnserver.conf" &
-turn_pid=$!
-cd /home
-rttys &
-rttys_pid=$!
-
-sync_pid=""
-if [ "$learn_peers" = true ]; then
-  while :; do
-    sync_peers_once
-    sleep 10
-  done &
-  sync_pid=$!
-else
-  log "learning TURN peers from the KVMs is off; TURN relays only to turn_allowed_peers and public addresses"
-fi
 log "web console https://${access_ip}:${web_port}, user ${admin_name}; the password is on the app's Configuration tab"
-
-stop() { kill -TERM "$rttys_pid" "$turn_pid" ${sync_pid:+"$sync_pid"} 2> /dev/null || true; }
-trap stop TERM INT
-
-# Either process ending ends the add-on, so the Supervisor's watchdog restarts both together.
-code=0
-wait -n "$rttys_pid" "$turn_pid" || code=$?
-log "a process exited (code ${code}); stopping the other"
-stop
-wait || true
-exit "$((code == 0 ? 1 : code))"
+# The relay processes need only the ability to bind privileged ports. The s6
+# environment stays with bootstrap, which is the only Supervisor API caller.
+chgrp glkvm "$DATA" "$DATA/rttys.conf" "$DATA/turnserver.conf"
+chmod g+x "$DATA"
+chmod 0640 "$DATA/rttys.conf" "$DATA/turnserver.conf"
+exec /bin/setpriv --reuid=glkvm --regid=glkvm --clear-groups \
+  --inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service \
+  --bounding-set=-all,+net_bind_service --no-new-privs \
+  env -i PATH=/usr/bin:/bin:/usr/sbin:/sbin /serve.sh "$access_ip" "$learn_peers"

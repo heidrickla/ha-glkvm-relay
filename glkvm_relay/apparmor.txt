@@ -6,6 +6,15 @@ profile glkvm_relay flags=(attach_disconnected,mediate_deleted) {
   #include <abstractions/openssl>
   #include <abstractions/ssl_certs>
 
+  # Bootstrap transfers database ownership and drops privileges before serving.
+  capability chown,
+  capability dac_override,
+  capability fowner,
+  capability setuid,
+  capability setgid,
+  capability setpcap,
+  capability kill,
+
   # The web console listens on 443 on the host network.
   capability net_bind_service,
 
@@ -28,12 +37,13 @@ profile glkvm_relay flags=(attach_disconnected,mediate_deleted) {
   /dev/tty rw,
   /tmp/** rwk,
   /run.sh ix,
+  /serve.sh ix,
 
   # options, the relay's database, TURN credentials, configs and the self-signed certificate
   /data/** rwk,
   # the certificate pair from Home Assistant's /ssl
   /ssl/** r,
-  # rttys reads its certificate and database through links under /home
+  # rttys reads its certificate and database under /home
   /home/** rwkl,
   /usr/share/glkvm/** r,
 

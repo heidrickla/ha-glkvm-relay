@@ -14,14 +14,14 @@ trap 'docker rm -f "$name" "$name-peer" > /dev/null 2>&1 || true; rm -rf "$work"
 capture_relay_log() { docker logs "$name" > "$work/relay.log" 2>&1; }
 
 echo "== learned TURN peer block, in the image"
-docker run -i --rm --entrypoint bash -e RUN=/run.sh "$image" -s < tests/turn_peers_test.sh
+docker run -i --rm --entrypoint bash -e RUN=/serve.sh "$image" -s < tests/turn_peers_test.sh
 
 mkdir -p "$work/data"
 cat > "$work/data/options.json" << 'JSON'
 {"password": "test-password-1", "device_token": "test-token-1"}
 JSON
 
-docker create --name "$name" "$image" > /dev/null
+docker create --sysctl net.ipv4.ip_unprivileged_port_start=1024 --name "$name" "$image" > /dev/null
 docker cp "$work/data/." "$name:/data"
 docker start "$name" > /dev/null
 
@@ -34,6 +34,22 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 [ "$ok" = 1 ] || { echo "FAIL: the relay did not answer the probe"; exit 1; }
+
+echo "== service identity and privileges"
+docker exec -i "$name" /bin/sh -s <<'SH'
+set -eu
+uid=$(id -u glkvm)
+for service in rttys turnserver; do
+  pid=$(pidof "$service") || { echo "FAIL: $service process not found"; exit 1; }
+  awk -v uid="$uid" '
+    $1 == "Uid:" { user = ($2 == uid && $3 == uid && $4 == uid && $5 == uid) }
+    $1 == "CapEff:" { effective = ($2 == "0000000000000400") }
+    $1 == "CapBnd:" { bound = ($2 == "0000000000000400") }
+    $1 == "NoNewPrivs:" { locked = ($2 == 1) }
+    END { exit !(user && effective && bound && locked) }
+  ' "/proc/$pid/status" || { echo "FAIL: unexpected privileges for $service"; exit 1; }
+done
+SH
 
 # The fresh-install certificate is ECDSA. Test the console's real TLS 1.2 listener.
 docker run -i --rm --network "container:$name" python:3.14-alpine python - <<'PY'

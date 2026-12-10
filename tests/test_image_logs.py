@@ -29,6 +29,8 @@ if command == "logs":
 elif command == "inspect":
     print("192.0.2.20" if args[-1].endswith("-peer") else "192.0.2.21")
 elif command == "exec":
+    if args[0] == "-i":
+        sys.exit(0)
     cmd = args[1]
     if cmd == "cat":
         print("synthetic-turn-value")

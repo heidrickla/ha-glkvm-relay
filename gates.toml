@@ -3,7 +3,7 @@
 
 [[gate]]
 name = "lint"
-command = ["bash", "-c", "export PATH=$HOME/venvs/ha-glkvm-relay/bin:$PATH && ruff check . && ruff format --check . && yamllint -d '{extends: relaxed, rules: {line-length: {max: 160}, comments: {min-spaces-from-content: 1}}}' repository.yaml glkvm_relay/config.yaml glkvm_relay/translations/en.yaml .gitea/workflows/validate.yml .github/workflows/ci.yml && shellcheck glkvm_relay/run.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh"]
+command = ["bash", "-c", "export PATH=$HOME/venvs/ha-glkvm-relay/bin:$PATH && ruff check . && ruff format --check . && yamllint -d '{extends: relaxed, rules: {line-length: {max: 160}, comments: {min-spaces-from-content: 1}}}' repository.yaml glkvm_relay/config.yaml glkvm_relay/translations/en.yaml .gitea/workflows/validate.yml .github/workflows/ci.yml && shellcheck glkvm_relay/run.sh glkvm_relay/serve.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh"]
 paths = ["**/*.py", "**/*.yaml", "**/*.yml", "**/*.sh", "pyproject.toml", "gates.toml"]
 
 [[gate]]

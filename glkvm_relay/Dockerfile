@@ -53,9 +53,13 @@ RUN apk add --no-cache bash coturn curl iproute2 jq openssl sqlite \
       "https://raw.githubusercontent.com/gl-inet/glkvm-cloud/${GLKVM_COMMIT}/docker-compose/database/schema.sql" \
  && echo "${SCHEMA_SHA256}  /usr/share/glkvm/schema.sql" | sha256sum -c -
 
+RUN apk add --no-cache setpriv=2.42.3-r1 \
+ && addgroup -S -g 10001 glkvm \
+ && adduser -S -D -H -u 10001 -s /sbin/nologin -G glkvm glkvm
+
 COPY --from=rttys /rttys /usr/bin/rttys
-COPY run.sh /run.sh
-RUN chmod +x /run.sh /usr/bin/rttys
+COPY run.sh serve.sh /
+RUN chmod +x /run.sh /serve.sh /usr/bin/rttys
 
 CMD ["/run.sh"]
 
