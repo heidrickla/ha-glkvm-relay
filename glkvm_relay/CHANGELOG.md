@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+## 0.5.2
+
 - The HTTPS console requires TLS 1.2 or later and uses only authenticated-encryption cipher suites.
+
+- The relay drops privileges before serving network traffic.
 
 - The README leads with the console screenshot and links the app documentation, changelog, contributing commands and license.
 
