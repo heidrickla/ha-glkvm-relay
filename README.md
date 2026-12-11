@@ -8,13 +8,13 @@ A Home Assistant app that runs GL.iNet's self-hosted GLKVM Cloud relay (`rttys`)
 
 ![The GLKVM web console's device list with one registered KVM](docs/images/devices.png)
 
-The web console the app serves, listing a registered KVM.
+The web console the app serves, listing a registered KVM. The console uses HTTPS with TLS 1.2 or newer.
 
 | Read | For |
 |---|---|
 | [glkvm_relay/DOCS.md](glkvm_relay/DOCS.md) | Setup, options, ports, TURN peers and the TURN credential. |
 | [glkvm_relay/CHANGELOG.md](glkvm_relay/CHANGELOG.md) | What each release changed. |
-| [Developing](#developing) | Contributing: lint, test and build commands. |
+| [Development](docs/development.md) | Contributing: lint, test and build commands. |
 | [LICENSE](LICENSE) | MIT for this repository's files. |
 
 ## Installing
@@ -24,6 +24,10 @@ The web console the app serves, listing a registered KVM.
 [![Open your Home Assistant instance and show the GLKVM Relay app.](https://my.home-assistant.io/badges/supervisor_addon.svg)](https://my.home-assistant.io/redirect/supervisor_addon/?addon=2ee9e8b9_glkvm_relay&repository_url=https%3A%2F%2Fgithub.com%2Fheidrickla%2Fha-glkvm-relay)
 
 The first button adds this repository to the App Store; the second opens the app's page. Without My Home Assistant: Settings > Apps > App Store > the three-dot menu > Repositories, add `https://github.com/heidrickla/ha-glkvm-relay`, then install GLKVM Relay. The app runs on amd64 and aarch64.
+
+## Requirements
+
+Use a Home Assistant installation with the Supervisor and its App Store. The relay uses the host network, so the console, proxy, device and TURN ports must be available on the host and reachable by the KVMs or clients that need them.
 
 ## Setup
 
@@ -47,25 +51,6 @@ Only the two credentials are shown by default; the rest have working defaults an
 | `turn_allowed_peers` | none | More private IPv4 addresses or ranges TURN may relay to. |
 | `turn_secret_generation` | `1` | Raise and restart to replace the TURN credential. |
 | `certfile`, `keyfile` | `fullchain.pem`, `privkey.pem` | Certificate pair in `/ssl`; a self-signed one is used without them. |
-
-## Developing
-
-The version in `glkvm_relay/config.yaml` is the app version. Keep it in sync with the project metadata and newest heading in the app changelog. The version check also compares the tag when CI checks out a tag.
-
-```bash
-python -m pip install ruff yamllint shellcheck-py PyYAML
-python tests/check_version.py
-python -m unittest discover -s tests
-ruff check . && ruff format --check .
-shellcheck glkvm_relay/run.sh tests/turn_rotation_test.sh tests/turn_peers_test.sh tests/run_image.sh
-bash tests/turn_rotation_test.sh
-docker buildx build --load --platform linux/amd64 --build-arg BUILD_ARCH=amd64 -t glkvm-relay:dev glkvm_relay
-docker buildx build --load --platform linux/arm64 --build-arg BUILD_ARCH=aarch64 -t glkvm-relay:dev-aarch64 glkvm_relay
-bash tests/run_image.sh glkvm-relay:dev
-python tests/relay_probe.py <relay host>
-```
-
-`tests/turn_rotation_test.sh` needs bash, jq and openssl. `tests/run_image.sh` starts the image with only the two credentials set, probes it, runs `tests/turn_peers_test.sh` inside it, and checks that TURN relays to a private peer only once a KVM has registered from it. `tests/relay_probe.py` checks the web console, device and proxy listeners, and a successful IPv4 STUN Binding response. It accepts the fresh-install self-signed certificate. Use `--web-port`, `--device-port`, `--proxy-port` or `--turn-port` to match custom app settings.
 
 ## Licence
 
