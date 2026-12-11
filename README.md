@@ -8,7 +8,7 @@ A Home Assistant app that runs GL.iNet's self-hosted GLKVM Cloud relay (`rttys`)
 
 ![The GLKVM web console's device list with one registered KVM](docs/images/devices.png)
 
-The web console the app serves, listing a registered KVM. The console uses HTTPS with TLS 1.2 or newer.
+The console's device list with a demonstration KVM. The console uses HTTPS with TLS 1.2 or newer.
 
 | Read | For |
 |---|---|
